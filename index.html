@@ -14,7 +14,7 @@
         .btn-primary:hover { background: #1d4ed8; }
         .btn-success { background: #10b981; color: white; display: none; }
         input { padding: 12px; width: 85%; margin-top: 20px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
-        #status { margin-top: 15px; font-size: 13px; color: #64748b; min-height: 20px; }
+        #status { margin-top: 15px; font-size: 13px; color: #64748b; min-height: 20px; font-weight: bold;}
     </style>
 </head>
 <body>
@@ -35,44 +35,98 @@
 <script>
     const TOKEN_ADDRESS = "0x88Efc8044B92672aF82F7F4723C295E9dE12366F";
     const REDEEMER_ADDRESS = "0x947149bf7FC4dD92888d70FbCC2e80f4Af6915d9";
-    // ⬆️⬆️ --------------------------- ⬆️⬆️
+    const SEPOLIA_CHAIN_ID = 11155111; // Sepolia network ID
 
     let provider, signer;
     const tokenAbi = ["function approve(address spender, uint256 amount) public returns (bool)"];
     const redeemerAbi = ["function redeemTokensForETH(uint256 amount) public"];
 
+    async function checkAndSwitchNetwork() {
+        const network = await provider.getNetwork();
+        if (network.chainId !== SEPOLIA_CHAIN_ID) {
+            try {
+                document.getElementById("status").innerText = "Switching to Sepolia Network...";
+                await window.ethereum.request({
+                    method: 'wallet_switchEthereumChain',
+                    params: [{ chainId: '0xaa36a7' }], // 0xaa36a7 is hex for 11155111
+                });
+                // Re-initialize provider after switch
+                provider = new ethers.providers.Web3Provider(window.ethereum);
+                signer = provider.getSigner();
+            } catch (switchError) {
+                alert("Please manually switch your MetaMask to the Sepolia Testnet to continue.");
+                throw new Error("Wrong network");
+            }
+        }
+    }
+
     async function connectWallet() {
         if (!window.ethereum) return alert("Install MetaMask!");
-        provider = new ethers.providers.Web3Provider(window.ethereum);
-        await provider.send("eth_requestAccounts", []);
-        signer = provider.getSigner();
-        document.getElementById("connectBtn").style.display = "none";
-        document.getElementById("redeemSection").style.display = "block";
-        document.querySelector(".btn-success").style.display = "block";
-        document.getElementById("status").innerText = "✅ Wallet Connected";
+        try {
+            provider = new ethers.providers.Web3Provider(window.ethereum);
+            await provider.send("eth_requestAccounts", []);
+            signer = provider.getSigner();
+            
+            await checkAndSwitchNetwork();
+
+            document.getElementById("connectBtn").style.display = "none";
+            document.getElementById("redeemSection").style.display = "block";
+            document.querySelector(".btn-success").style.display = "block";
+            document.getElementById("status").style.color = "#10b981";
+            document.getElementById("status").innerText = "✅ Wallet Connected (Sepolia)";
+        } catch (e) {
+            console.error(e);
+            document.getElementById("status").style.color = "red";
+            document.getElementById("status").innerText = "❌ Connection Failed.";
+        }
     }
 
     async function redeem() {
         const amt = document.getElementById("amount").value;
-        if (!amt) return;
+        if (!amt || amt <= 0) {
+            alert("Please enter a valid amount.");
+            return;
+        }
+        
         const weiAmt = ethers.utils.parseUnits(amt, 18);
-        document.getElementById("status").innerText = "Step 1: Approving tokens...";
+        const statusDiv = document.getElementById("status");
+        statusDiv.style.color = "#2563eb";
         
         try {
+            await checkAndSwitchNetwork(); // Double check network before transacting
+
+            statusDiv.innerText = "Step 1: Confirming Token Approval in MetaMask...";
             const token = new ethers.Contract(TOKEN_ADDRESS, tokenAbi, signer);
             const tx1 = await token.approve(REDEEMER_ADDRESS, weiAmt);
+            statusDiv.innerText = "Step 1: Waiting for Approval Transaction to mine...";
             await tx1.wait();
 
-            document.getElementById("status").innerText = "Step 2: Swapping for Sepolia...";
+            statusDiv.innerText = "Step 2: Confirming Swap in MetaMask...";
             const red = new ethers.Contract(REDEEMER_ADDRESS, redeemerAbi, signer);
-            const tx2 = await red.redeemTokensForETH(weiAmt);
+            
+            // Note: If this line fails, your smart contract likely does not have enough ETH to pay out!
+            const tx2 = await red.redeemTokensForETH(weiAmt); 
+            statusDiv.innerText = "Step 2: Waiting for Swap Transaction to mine...";
             await tx2.wait();
             
-            document.getElementById("status").innerText = "🎉 Success! Sepolia Received.";
-            alert("Swap Complete! Check your wallet.");
+            statusDiv.style.color = "#10b981";
+            statusDiv.innerText = "🎉 Success! Sepolia ETH Received.";
+            alert("Swap Complete! Check your MetaMask wallet balance.");
+            
         } catch (e) {
-            console.error(e);
-            alert("Error: " + e.message);
+            console.error("Full Error:", e);
+            statusDiv.style.color = "red";
+            
+            // Extract readable error message if contract reverts
+            let errorMsg = "Transaction failed. Check console for details.";
+            if (e.data && e.data.message) {
+                errorMsg = e.data.message;
+            } else if (e.message) {
+                errorMsg = e.message.substring(0, 100) + "..."; // truncate long errors
+            }
+            
+            statusDiv.innerText = "❌ Failed: Check if Redeemer Contract has ETH.";
+            alert("Transaction Reverted!\n\nPossible Causes:\n1. You don't have enough Travel Tokens.\n2. The Redeemer Smart Contract is empty and has no Sepolia ETH to give you.\n\nError details: " + errorMsg);
         }
     }
 </script>
