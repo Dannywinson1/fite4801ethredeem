@@ -21,8 +21,7 @@
 
 <div class="card">
     <h2>💎 Redeem Rewards</h2>
-    <p style="color:#64748b; font-size: 14px;">Convert Travel Tokens to ETH</p>
-
+    <p style="color:#64748b; font-size: 14px;">Convert Travel Tokens to Sepolia</p>
     <button id="connectBtn" class="btn-primary" onclick="connectWallet()">Connect Wallet</button>
 
     <div id="redeemSection" style="display: none;">
@@ -64,12 +63,12 @@
             const tx1 = await token.approve(REDEEMER_ADDRESS, weiAmt);
             await tx1.wait();
 
-            document.getElementById("status").innerText = "Step 2: Swapping for ETH...";
+            document.getElementById("status").innerText = "Step 2: Swapping for Sepolia...";
             const red = new ethers.Contract(REDEEMER_ADDRESS, redeemerAbi, signer);
             const tx2 = await red.redeemTokensForETH(weiAmt);
             await tx2.wait();
             
-            document.getElementById("status").innerText = "🎉 Success! ETH Received.";
+            document.getElementById("status").innerText = "🎉 Success! Sepolia Received.";
             alert("Swap Complete! Check your wallet.");
         } catch (e) {
             console.error(e);
