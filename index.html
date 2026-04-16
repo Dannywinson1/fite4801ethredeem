@@ -3,7 +3,7 @@
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>DataLoom Token Redemption</title>
+    <title>FYP Faucet | Get Free Sepolia</title>
     <script src="https://cdn.jsdelivr.net/npm/ethers@5.7.2/dist/ethers.umd.min.js"></script>
     <style>
         body { font-family: 'Segoe UI', sans-serif; background: #eef2f6; display: flex; justify-content: center; align-items: center; height: 100vh; margin: 0; }
@@ -13,50 +13,43 @@
         .btn-primary { background: #2563eb; color: white; }
         .btn-primary:hover { background: #1d4ed8; }
         .btn-success { background: #10b981; color: white; display: none; }
-        input { padding: 12px; width: 85%; margin-top: 20px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; }
-        #status { margin-top: 15px; font-size: 13px; color: #64748b; min-height: 20px; font-weight: bold;}
+        .btn-success:hover { background: #059669; }
+        input { padding: 12px; width: 85%; margin-top: 20px; border: 1px solid #cbd5e1; border-radius: 8px; font-size: 16px; text-align: center; }
+        #status { margin-top: 15px; font-size: 14px; color: #64748b; min-height: 20px; font-weight: bold;}
     </style>
 </head>
 <body>
 
 <div class="card">
-    <h2>💎 Redeem Rewards</h2>
-    <p style="color:#64748b; font-size: 14px;">Convert Travel Tokens to Sepolia</p>
+    <h2>🚰 Sepolia Faucet</h2>
+    <p style="color:#64748b; font-size: 14px;">Redeem free testnet ETH for your wallet. (Max 0.0001)</p>
+    
     <button id="connectBtn" class="btn-primary" onclick="connectWallet()">Connect Wallet</button>
 
     <div id="redeemSection" style="display: none;">
-        <input type="number" id="amount" placeholder="Amount (e.g. 50)">
-        <button class="btn-success" onclick="redeem()">Confirm Swap</button>
+        <input type="number" id="amount" placeholder="e.g. 0.0001" step="0.00001" max="0.0001">
+        <button class="btn-success" id="claimBtn" onclick="claimETH()">Claim Sepolia ETH</button>
     </div>
 
     <div id="status"></div>
 </div>
 
 <script>
-    const TOKEN_ADDRESS = "0x88Efc8044B92672aF82F7F4723C295E9dE12366F";
-    const REDEEMER_ADDRESS = "0x947149bf7FC4dD92888d70FbCC2e80f4Af6915d9";
-    const SEPOLIA_CHAIN_ID = 11155111; // Sepolia network ID
-
+    const FAUCET_ADDRESS = "0xd9145CCE52D386f254917e481eB44e9943F39138"; 
+    const SEPOLIA_CHAIN_ID = 11155111;
     let provider, signer;
-    const tokenAbi = ["function approve(address spender, uint256 amount) public returns (bool)"];
-    const redeemerAbi = ["function redeemTokensForETH(uint256 amount) public"];
+    
+    const faucetAbi = ["function getSepolia(uint256 amountRequested) public"];
 
     async function checkAndSwitchNetwork() {
         const network = await provider.getNetwork();
         if (network.chainId !== SEPOLIA_CHAIN_ID) {
-            try {
-                document.getElementById("status").innerText = "Switching to Sepolia Network...";
-                await window.ethereum.request({
-                    method: 'wallet_switchEthereumChain',
-                    params: [{ chainId: '0xaa36a7' }], // 0xaa36a7 is hex for 11155111
-                });
-                // Re-initialize provider after switch
-                provider = new ethers.providers.Web3Provider(window.ethereum);
-                signer = provider.getSigner();
-            } catch (switchError) {
-                alert("Please manually switch your MetaMask to the Sepolia Testnet to continue.");
-                throw new Error("Wrong network");
-            }
+            await window.ethereum.request({
+                method: 'wallet_switchEthereumChain',
+                params: [{ chainId: '0xaa36a7' }], 
+            });
+            provider = new ethers.providers.Web3Provider(window.ethereum);
+            signer = provider.getSigner();
         }
     }
 
@@ -73,7 +66,7 @@
             document.getElementById("redeemSection").style.display = "block";
             document.querySelector(".btn-success").style.display = "block";
             document.getElementById("status").style.color = "#10b981";
-            document.getElementById("status").innerText = "✅ Wallet Connected (Sepolia)";
+            document.getElementById("status").innerText = "✅ Connected to Sepolia";
         } catch (e) {
             console.error(e);
             document.getElementById("status").style.color = "red";
@@ -81,52 +74,47 @@
         }
     }
 
-    async function redeem() {
-        const amt = document.getElementById("amount").value;
-        if (!amt || amt <= 0) {
+    async function claimETH() {
+        const amtStr = document.getElementById("amount").value;
+        if (!amtStr || amtStr <= 0) {
             alert("Please enter a valid amount.");
             return;
         }
+
+        // Frontend check before sending to blockchain
+        if (parseFloat(amtStr) > 0.0001) {
+            alert("Maximum claim amount is 0.0001 Sepolia!");
+            return;
+        }
         
-        const weiAmt = ethers.utils.parseUnits(amt, 18);
         const statusDiv = document.getElementById("status");
         statusDiv.style.color = "#2563eb";
         
         try {
-            await checkAndSwitchNetwork(); // Double check network before transacting
+            const weiAmount = ethers.utils.parseEther(amtStr);
+            await checkAndSwitchNetwork();
 
-            statusDiv.innerText = "Step 1: Confirming Token Approval in MetaMask...";
-            const token = new ethers.Contract(TOKEN_ADDRESS, tokenAbi, signer);
-            const tx1 = await token.approve(REDEEMER_ADDRESS, weiAmt);
-            statusDiv.innerText = "Step 1: Waiting for Approval Transaction to mine...";
-            await tx1.wait();
-
-            statusDiv.innerText = "Step 2: Confirming Swap in MetaMask...";
-            const red = new ethers.Contract(REDEEMER_ADDRESS, redeemerAbi, signer);
+            const faucetContract = new ethers.Contract(FAUCET_ADDRESS, faucetAbi, signer);
             
-            // Note: If this line fails, your smart contract likely does not have enough ETH to pay out!
-            const tx2 = await red.redeemTokensForETH(weiAmt); 
-            statusDiv.innerText = "Step 2: Waiting for Swap Transaction to mine...";
-            await tx2.wait();
+            statusDiv.innerText = "Confirm transaction in MetaMask... (MetaMask will say 'Sending 0 ETH' - this is normal!)";
+            
+            const tx = await faucetContract.getSepolia(weiAmount);
+            statusDiv.innerText = "⏳ Transaction submitted. Waiting for blockchain confirmation...";
+            
+            await tx.wait();
             
             statusDiv.style.color = "#10b981";
-            statusDiv.innerText = "🎉 Success! Sepolia ETH Received.";
-            alert("Swap Complete! Check your MetaMask wallet balance.");
+            statusDiv.innerText = "🎉 Success! " + amtStr + " Sepolia ETH sent to your wallet.";
             
         } catch (e) {
-            console.error("Full Error:", e);
+            console.error(e);
             statusDiv.style.color = "red";
             
-            // Extract readable error message if contract reverts
-            let errorMsg = "Transaction failed. Check console for details.";
-            if (e.data && e.data.message) {
-                errorMsg = e.data.message;
-            } else if (e.message) {
-                errorMsg = e.message.substring(0, 100) + "..."; // truncate long errors
-            }
+            let errorMsg = "Transaction Failed.";
+            if(e.data && e.data.message) errorMsg = e.data.message;
             
-            statusDiv.innerText = "❌ Failed: Check if Redeemer Contract has ETH.";
-            alert("Transaction Reverted!\n\nPossible Causes:\n1. You don't have enough Travel Tokens.\n2. The Redeemer Smart Contract is empty and has no Sepolia ETH to give you.\n\nError details: " + errorMsg);
+            statusDiv.innerText = "❌ Failed: " + errorMsg;
+            alert("Transaction Failed! Is the Faucet empty? Or did you request more than 0.0001 ETH?\n\nDetails: " + errorMsg);
         }
     }
 </script>
